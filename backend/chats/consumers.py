@@ -23,17 +23,13 @@ class ChatConsumer(AsyncWebsocketConsumer):
 
             self.conversation_id = int(self.scope["url_route"]["kwargs"]["conversation_id"])
             self.room_group_name = f"chat_{self.conversation_id}"
-
-            # Check if the user is allowed to join this conversation
             if not await self.is_user_allowed():
                 logger.warning(f"User {self.user.id} not allowed in conversation {self.conversation_id}")
                 await self.close(code=4003)
                 return
 
-            # Join channel group
             await self.channel_layer.group_add(self.room_group_name, self.channel_name)
 
-            # Notify others that the user is online
             await self.channel_layer.group_send(
                 self.room_group_name,
                 {
@@ -56,7 +52,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
         try:
             await self.channel_layer.group_discard(self.room_group_name, self.channel_name)
 
-            # Notify others that the user went offline
             await self.channel_layer.group_send(
                 self.room_group_name,
                 {
@@ -72,8 +67,6 @@ class ChatConsumer(AsyncWebsocketConsumer):
             logger.error(f"Error in WebSocket disconnect: {str(e)}")
 
     async def receive(self, text_data):
-        """Handle incoming WebSocket messages."""
-        print("RAW DATA RECEIVED:", text_data)
         try:
             data = json.loads(text_data)
         except json.JSONDecodeError:
@@ -173,6 +166,8 @@ class ChatConsumer(AsyncWebsocketConsumer):
         }))
 
     async def typing_event(self, event):
+        if event["user_id"]== self.user.id:
+            return
         await self.send(json.dumps({
             "type": "typing",
             "status": event["status"],
@@ -296,3 +291,178 @@ class ChatConsumer(AsyncWebsocketConsumer):
             logger.error(f"Error marking messages as read: {str(e)}")
             return 0
         
+class DirectChatOverviewConsumer(AsyncWebsocketConsumer):
+    async def connect(self):
+        self.user = self.scope.get("user")
+        if not self.user or isinstance(self.user, AnonymousUser):
+            logger.warning("Anonymous user tried to connect to direct chat overview")
+            await self.close(code=4001)
+            return
+
+        await self.accept()  
+
+        all_last_messages = await self.get_all_direct_last_messages()
+
+        for last_msg in all_last_messages:
+            await self.send(json.dumps({
+                "type": "last_message",
+                **last_msg
+            }))
+
+        logger.info(f"User {self.user.id} connected to direct chat overview")
+
+    async def disconnect(self, close_code):
+        logger.info(f"User {self.user.id} disconnected from direct chat overview")
+
+    @sync_to_async
+    def get_all_direct_last_messages(self):
+        results = []
+
+        conversations = Conversation.objects.filter(
+            conversation_type='direct',
+            participants=self.user
+        ).order_by("-last_message_time")
+
+        for conv in conversations:
+            other_user = conv.get_other_user(self.user)
+            results.append({
+                "message": conv.last_message,
+                "timestamp": conv.last_message_time.isoformat() if conv.last_message_time else None,
+                "sender_id": conv.last_message_sender.id if conv.last_message_sender else None,
+                "sender_name": conv.last_message_sender.get_full_name() if conv.last_message_sender else None,
+                "other_user_id": other_user.id if other_user else None,
+                "other_user_email": other_user.email if other_user else None,
+                "other_user_active": False  # You can dynamically check online status
+            })
+
+        return results
+    
+class GroupChatOverviewConsumer(AsyncWebsocketConsumer):
+    async def connect(self):
+        self.user = self.scope.get("user")
+        if not self.user or isinstance(self.user, AnonymousUser):
+            logger.warning("Anonymous user tried to connect to group chat overview")
+            await self.close(code=4001)
+            return
+
+        await self.accept()  # Accept the connection first
+
+        # Fetch all group last messages
+        all_last_messages = await self.get_all_group_last_messages()
+
+        # Send each group's last message
+        for last_msg in all_last_messages:
+            await self.send(json.dumps({
+                "type": "last_message",
+                **last_msg
+            }))
+
+        logger.info(f"User {self.user.id} connected to group chat overview")
+
+    async def disconnect(self, close_code):
+        logger.info(f"User {self.user.id} disconnected from group chat overview")
+
+    @sync_to_async
+    def get_all_group_last_messages(self):
+        results = []
+
+        conversations = Conversation.objects.filter(
+            conversation_type='group',
+            participants=self.user
+        ).order_by("-last_message_time")
+
+        for conv in conversations:
+            results.append({
+                "message": conv.last_message,
+                "timestamp": conv.last_message_time.isoformat() if conv.last_message_time else None,
+                "sender_id": conv.last_message_sender.id if conv.last_message_sender else None,
+                "sender_name": conv.last_message_sender.get_full_name() if conv.last_message_sender else None,
+                "conversation_id": conv.id,
+                "conversation_type": "group"
+            })
+
+        return results
+    
+class GroupActiveUserConsumer(AsyncWebsocketConsumer):
+    # Initialize attributes to avoid missing attribute errors
+    user = None
+    group_id = None
+    room_group_name = None
+
+    async def connect(self):
+        try:
+            self.user = self.scope.get("user")
+            if not self.user or isinstance(self.user, AnonymousUser):
+                logger.warning("Anonymous user tried to connect")
+                await self.close(code=4001)
+                return
+
+            # Make sure URL route has 'group_id'
+            self.group_id = int(self.scope["url_route"]["kwargs"].get("group_id", 0))
+            if not self.group_id:
+                logger.error("No group_id found in URL route")
+                await self.close(code=4002)
+                return
+
+            self.room_group_name = f"group_{self.group_id}_active_users"
+            await self.accept()
+
+            if not hasattr(self.channel_layer, "online_users_by_group"):
+                self.channel_layer.online_users_by_group = {}
+            group_online = self.channel_layer.online_users_by_group.setdefault(self.group_id, set())
+            group_online.add(self.user.id)
+
+            await self.channel_layer.group_add(self.room_group_name, self.channel_name)
+
+            await self.channel_layer.group_send(self.room_group_name, {"type": "update_active_users"})
+
+        except Exception as e:
+            logger.error(f"Error in GroupActiveUserConsumer connect: {str(e)}")
+            await self.close(code=4000)
+
+    async def disconnect(self, close_code):
+        try:
+            if getattr(self, "room_group_name", None):
+                await self.channel_layer.group_discard(self.room_group_name, self.channel_name)
+
+            if getattr(self.channel_layer, "online_users_by_group", None) and getattr(self, "group_id", None):
+                group_online = self.channel_layer.online_users_by_group.get(self.group_id, set())
+                if self.user:
+                    group_online.discard(self.user.id)
+
+            if getattr(self, "room_group_name", None):
+                await self.channel_layer.group_send(self.room_group_name, {"type": "update_active_users"})
+
+        except Exception as e:
+            logger.error(f"Error in GroupActiveUserConsumer disconnect: {str(e)}")
+
+    async def update_active_users(self, event):
+        active_users = await self.get_active_users()
+        await self.send(json.dumps({
+            "type": "active_users",
+            "group_id": self.group_id,
+            "active_users": active_users
+        }))
+
+    @sync_to_async
+    def get_active_users(self):
+        try:
+            conversation = Conversation.objects.get(id=self.group_id)
+            if conversation.conversation_type != "group":
+                return []
+
+            group_online = getattr(self.channel_layer, "online_users_by_group", {}).get(self.group_id, set())
+            active_users = conversation.participants.filter(id__in=group_online).exclude(id=self.user.id)
+
+            result = []
+            for u in active_users:
+                result.append({
+                    "id": u.id,
+                    "name": None if getattr(u, "image_url", None) else (u.first_name or u.email),
+                    "image_url": getattr(u, "image_url", "") or ""
+                })
+            return result
+
+        except Conversation.DoesNotExist:
+            logger.error(f"Conversation {self.group_id} not found in get_active_users")
+            return []

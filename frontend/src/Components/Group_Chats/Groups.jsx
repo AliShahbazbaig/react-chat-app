@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import axios from "axios";
-import Group_Chat from "./Group_Chat";
+import Chat from "../Chat_Layout/Chat"
 
 function GroupList() {
   const [groups, setGroups] = useState([]);
@@ -92,7 +92,7 @@ function GroupList() {
       {/* RIGHT SIDE — Chat Window */}
       <div className="w-2/3">
         {selectedGroup ? (
-          <Group_Chat conversationId={selectedGroup.conversation_id} />
+          <Chat conversationId={selectedGroup.conversation_id} />
         ) : (
           <div className="h-full flex items-center justify-center text-gray-400">
             Select a group

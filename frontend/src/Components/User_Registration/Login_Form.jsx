@@ -27,7 +27,6 @@ function LoginForm() {
       headers: { 'Content-Type': 'application/json' }
     })
     .then(response => {
-      console.log('Login successful:', response.data);
       document.cookie = `token=${response.data.token}; path=/`
       navigate("/chats");
     })

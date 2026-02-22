@@ -103,7 +103,6 @@ function Chats() {
         {selectedConversation ? (
           <ChatWindow
             conversationId={selectedConversation.id}
-            otherUserId={selectedConversation.other_user.id}
           />
         ) : (
           <div className="h-full flex items-center justify-center text-gray-400">

@@ -13,11 +13,14 @@ Endpoints:
 """
 
 from django.urls import path
-from .consumers import ChatConsumer
+from .consumers import ChatConsumer,DirectChatOverviewConsumer,GroupChatOverviewConsumer,GroupActiveUserConsumer
 
 websocket_urlpatterns = [
     # Chat WebSocket endpoint - supports conversation messaging, typing, and read receipts
     # Accepts both with and without trailing slash
     path('ws/chat/<int:conversation_id>/', ChatConsumer.as_asgi(), name='ws-chat'),
     path('ws/chat/<int:conversation_id>', ChatConsumer.as_asgi()),
+    path('ws/direct-chat-overview/', DirectChatOverviewConsumer.as_asgi(), name='ws-direct-chat-overview'),
+    path('ws/chat/group/overview/', GroupChatOverviewConsumer.as_asgi(), name='ws-group-chat-overview'),
+    path('ws/chat/group/<int:group_id>/active-users/', GroupActiveUserConsumer.as_asgi(), name='ws-group-active-users'),
 ]
