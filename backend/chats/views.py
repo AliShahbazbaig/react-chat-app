@@ -188,8 +188,12 @@ def get_conversation_messages_direct(request, conversation_id):
         (Q(sender=conversation.user2) & Q(receiver=conversation.user1))
     ).order_by('timestamp')
 
-    serializer = PersonalMessageSerializer(messages, many=True)
-    return Response(serializer.data)
+    paginator=PageNumberPagination()
+    paginator.page_size=20
+    paginated_messages=paginator.paginate_queryset(messages,request)
+
+    serializer = PersonalMessageSerializer(paginated_messages, many=True)
+    return paginator.get_paginated_response(serializer.data)
 
 
 # --------------------------------------------------
