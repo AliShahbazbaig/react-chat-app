@@ -9,6 +9,7 @@ import User_Cards from './Components/Layout_Manager/User_Cards';
 import Groups from './Components/Group_Chats/Groups'
 import Chats from './Components/Chat_Layout/Chats';
 import Create_Chat from './Components/Chat_Layout/Create_Chat';
+import Group_Details from './Components/Group_Chats/group_Details';
 import './index.css';
 
 function App() {
@@ -45,6 +46,12 @@ function App() {
             <Route path='/new/chat/:userId' element={
               <ProtectedRoute>
                 <Create_Chat />
+              </ProtectedRoute>
+            }
+            />
+            <Route path='/groups/detail/:conversationId' element={
+              <ProtectedRoute>
+                <Group_Details />
               </ProtectedRoute>
             }
             />

@@ -8,13 +8,14 @@ function User_Profile() {
 
   useEffect(() => {
     axios
-      .get("http://127.0.0.1:8000/api/profile/",{
+      .get("http://127.0.0.1:8000/api/profile/me/",{
         headers:{
             Authorization: `Bearer ${document.cookie.split('token=')[1]}`
         }
       })
       .then((response) => {
         setUser(response.data);
+        console.log("Fetched user profile:", response.data);
         setLoading(false);
       })
       .catch((error) => {

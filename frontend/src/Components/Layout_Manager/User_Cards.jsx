@@ -18,6 +18,7 @@ function User_Cards() {
         },
       });
       setUsers(res.data.results);
+      console.log(res.data)
       setNextUrl(res.data.next);
       setPrevUrl(res.data.previous);
     } catch (err) {

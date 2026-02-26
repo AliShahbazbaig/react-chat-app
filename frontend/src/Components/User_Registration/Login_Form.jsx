@@ -28,7 +28,7 @@ function LoginForm() {
     })
     .then(response => {
       document.cookie = `token=${response.data.token}; path=/`
-      navigate("/chats");
+      navigate(`/chats`);
     })
     .catch(error => {
       if (error.response && error.response.data) {

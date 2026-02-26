@@ -44,6 +44,17 @@ def register_user(request):
         return Response(serializer.data,status=status.HTTP_201_CREATED)
     return Response(serializer.errors,status=status.HTTP_400_BAD_REQUEST)
 
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def current_user_profile(request):
+    user = request.user
+    user.is_online = True
+    user.last_seen = timezone.now()
+    user.save(update_fields=['is_online', 'last_seen'])
+
+    serializer = UserSerializer(user)
+    return Response(serializer.data)
+
 class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     queryset = User.objects.all()
     serializer_class = UserSerializer
@@ -51,17 +62,22 @@ class UserDetailView(generics.RetrieveUpdateDestroyAPIView):
     
     def get_object(self):
         user_id = self.kwargs.get('id')
-        if user_id:
-            user = User.objects.get(id=user_id)
-            if user != self.request.user:
-                raise PermissionDenied("You do not have permission to access this user's details.")
-        else:
-            user = self.request.user
+        user=User.objects.get(id=user_id)if user_id else self.request.user
         
-        user.is_online = True
-        user.last_seen = timezone.now()
-        user.save(update_fields=['is_online', 'last_seen'])
+        if user ==self.request.user:
+            user.is_online = True
+            user.last_seen = timezone.now()
+            user.save(update_fields=['is_online', 'last_seen'])
         
         return user
 
+    def perform_update(self, serializer):
+        if self.get_object()!=self.request.user:
+            raise PermissionDenied("You do not have permission to edit this user.")
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance != self.request.user:
+            raise PermissionDenied("You do not have permission to delete this user.")
+        instance.delete()
 

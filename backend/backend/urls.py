@@ -1,15 +1,16 @@
 from django.contrib import admin
 from django.urls import path , include
-from accounts.views import login,register_user,UserDetailView
+from accounts.views import login,register_user,UserDetailView,current_user_profile
 from chats import views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/register/',register_user,name='register'),
     path('api/login/', login, name='login'),
-    path('api/profile/',UserDetailView.as_view(),name='profile'),
-    path('api/profile/update/',UserDetailView.as_view(),name='update-profile'),
-    path('api/profile/delete/',UserDetailView.as_view(),name='delete-profile'),
+    path('api/profile/me/',current_user_profile,name='current-profile'),
+    path('api/profile/<int:id>/',UserDetailView.as_view(),name='get-profile'),
+    path('api/profile/update/<int:id>/',UserDetailView.as_view(),name='update-profile'),
+    path('api/profile/delete/<int:id>/',UserDetailView.as_view(),name='delete-profile'),
     
 
     #Users
@@ -36,7 +37,8 @@ urlpatterns = [
     path("api/groups/<int:conversation_id>/add/",views.add_group_participants,name='add-group-participant'),
     path("api/groups/<int:conversation_id>/remove/<int:user_id>/",views.remove_group_participant,name="remove-participant"),
     path("api/groups/<int:conversation_id>/delete/",views.delete_group,name="delete-group"),
-
+    path("api/groups/<int:conversation_id>/participants/",views.get_group_participants,name="get-group-participants"),
+    path("api/groups/<int:conversation_id>/overview/",views.get_group_overview,name="get-group-overview"),
     # My Groups
     path("api/groups/my/",views.user_groups,name="user-group"),
 

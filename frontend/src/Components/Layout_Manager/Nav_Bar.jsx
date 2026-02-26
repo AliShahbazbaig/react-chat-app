@@ -1,18 +1,20 @@
 import React, { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import axios from "axios";
+import LOGO from "../../Images/213-2137325_chat-service-icon-transparent-png-chat-app-icon-png.png"
 
 function NavBar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState(null);
 
+  const token= document.cookie.split("token=")[1]?.split(";")[0];
   useEffect(() => {
     const fetchUser = async () => {
       try {
         const res = await axios.get(
-          "http://127.0.0.1:8000/api/user/",{
+          "http://127.0.0.1:8000/api/profile/me/",{
             headers: {
-              Authorization: `Bearer ${document.cookie.split('token=')[1]}`
+              Authorization: `Bearer ${token}`
             }
           }
         );
@@ -36,7 +38,7 @@ function NavBar() {
             to="/"
             className="text-xl font-bold text-teal-600 dark:text-teal-300"
           >
-            LOGO
+            <img src={LOGO} alt="Logo" className="w-20 h-20 rounded-full bg-gray-800 p-2 shadow-[0_0_15px_#22d3ee]" />
           </Link>
 
           <nav className="hidden md:flex items-center gap-6 text-sm">
