@@ -2,6 +2,7 @@ from django.db import models
 from django.contrib.auth import get_user_model
 from django.db.models import Q,F
 from django.utils import timezone
+from django.db import transaction
 
 User = get_user_model()
 
@@ -42,6 +43,7 @@ class Conversation(models.Model):
     conversation_type = models.CharField(max_length=10, choices=CONVERSATION_TYPES, default='direct')
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,blank=True, related_name="created_groups")
     participants = models.ManyToManyField(User, related_name='group_conversations', blank=True)
+    group_image = models.URLField(blank=True, null=True)
 
     # Metadata
     last_message = models.TextField(blank=True, null=True)
@@ -83,14 +85,15 @@ class Conversation(models.Model):
     def get_or_create_direct(cls, user_a, user_b):
         user1, user2 = sorted([user_a, user_b], key=lambda u: u.id)
 
-        conversation, created = cls.objects.get_or_create(
-            user1=user1,
-            user2=user2,
-            conversation_type='direct',
-            defaults={
-                'conversation_type': 'direct'
-            }
-        )
+        with transaction.atomic():
+            conversation, created = cls.objects.get_or_create(
+                user1=user1,
+                user2=user2,
+                conversation_type='direct',
+                defaults={
+                    'conversation_type': 'direct'
+                }
+            )
         return conversation, created
 
     def get_other_user(self, user):
@@ -150,6 +153,13 @@ class Conversation(models.Model):
             participant.save()
         except GroupParticipant.DoesNotExist:
             pass
+
+    def add_participant(self,user):
+        if self.conversation_type!='group':
+            return
+        self.participants.add(user)
+        GroupParticipant.objects.get_or_create(conversation=self,user=user)
+
 class Message(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(User, on_delete=models.CASCADE)

@@ -1,101 +1,285 @@
-import React, { useEffect, useState } from "react";
-import axios from "axios";
-import Chat from "../Chat_Layout/Chat"
+import React, { useEffect, useState, useRef } from "react";
+import ChatWindow from "./Group_Chat";
 
-function GroupList() {
-  const [groups, setGroups] = useState([]);
+function Groups() {
+  const [conversations, setConversations] = useState([]);
+  const [selectedConversation, setSelectedConversation] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [selectedGroup, setSelectedGroup] = useState(null);
+
+  const socketRef = useRef(null);
+  const selectedConversationRef = useRef(selectedConversation);
 
   useEffect(() => {
-    const fetchGroups = async () => {
-      try {
-        const token = document.cookie.split("token=")[1];
-        const res = await axios.get(
-          "http://127.0.0.1:8000/api/groups/my/",
-          {
-            headers: { Authorization: `Bearer ${token}` },
+    selectedConversationRef.current = selectedConversation;
+  }, [selectedConversation]);
+
+  // ====================== Overview WS ======================
+  useEffect(() => {
+    const token = document.cookie
+      .split("; ")
+      .find((row) => row.startsWith("token="))
+      ?.split("=")[1];
+
+    if (!token) return;
+
+    const ws = new WebSocket(
+      `ws://127.0.0.1:8000/ws/group/overview/?token=${token}`
+    );
+
+    socketRef.current = ws;
+
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+
+      if (data.type === "last_message") {
+        setConversations((prev) => {
+          const exists = prev.find((c) => c.id === data.conversation_id);
+
+          if (exists) {
+            return prev.map((c) =>
+              c.id === data.conversation_id
+                ? {
+                    ...c,
+                    last_message: {
+                      text: data.message,
+                      sender_name: data.sender_name,
+                      timestamp: data.timestamp,
+                    },
+                    unread_count:
+                      selectedConversationRef.current?.id ===
+                      data.conversation_id
+                        ? 0
+                        : data.unread_count,
+                  }
+                : c
+            );
           }
-        );
-        setGroups(res.data);
-      } catch (err) {
-        console.error(err);
-      } finally {
+
+          return [
+            ...prev,
+            {
+              id: data.conversation_id,
+              name: `Group ${data.conversation_id}`,
+              last_message: {
+                text: data.message,
+                sender_name: data.sender_name,
+                timestamp: data.timestamp,
+              },
+              unread_count: data.unread_count || 0,
+            },
+          ];
+        });
+
         setLoading(false);
       }
     };
 
-    fetchGroups();
+    return () => {
+      if (ws.readyState === WebSocket.OPEN) ws.close();
+    };
   }, []);
 
+  // ====================== Select conversation ======================
+  const handleSelectConversation = (conv) => {
+    setSelectedConversation(conv);
+
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conv.id ? { ...c, unread_count: 0 } : c
+      )
+    );
+  };
+
+  // ====================== Chat callback ======================
+  const handleNewMessage = (
+    conversationId,
+    message,
+    sender_name,
+    timestamp
+  ) => {
+    setConversations((prev) =>
+      prev.map((c) =>
+        c.id === conversationId
+          ? {
+              ...c,
+              last_message: { text: message, sender_name, timestamp },
+            }
+          : c
+      )
+    );
+  };
+
   if (loading)
-    return <p className="text-center mt-4">Loading groups...</p>;
+    return (
+      <div style={{ padding: 20, textAlign: "center" }}>
+        Loading groups...
+      </div>
+    );
 
   return (
-    <div className="flex h-full">
-      {/* LEFT SIDE — Group List */}
-      <div className="w-1/3 border-r border-gray-200 dark:border-gray-700 overflow-y-auto p-2">
-        {groups.map((group) => (
-          <div
-            key={group.conversation_id}
-            onClick={() => setSelectedGroup(group)}
-            className={`flex items-center justify-between px-4 py-3 mb-3 bg-white dark:bg-gray-900 rounded-xl shadow hover:shadow-lg transition cursor-pointer w-full ${
-              selectedGroup?.conversation_id === group.conversation_id
-                ? "bg-gray-200 dark:bg-gray-700"
-                : ""
-            }`}
-          >
-            {/* Avatar */}
-            <div className="flex-shrink-0">
-              <div className="w-12 h-12 rounded-full bg-blue-500 text-white flex items-center justify-center font-bold text-lg">
-                {group.name.charAt(0)}
-              </div>
-            </div>
+    <div style={{ display: "flex", height: "100vh" }}>
+      
+      {/* ================= LEFT SIDEBAR ================= */}
+      <div
+        style={{
+          width: "32%",
+          borderRight: "1px solid #ddd",
+          display: "flex",
+          flexDirection: "column",
+          background: "#fff",
+        }}
+      >
+        {/* Sidebar Header */}
+        <div
+          style={{
+            padding: "15px",
+            borderBottom: "1px solid #eee",
+            fontWeight: "bold",
+            fontSize: "18px",
+          }}
+        >
+          Groups
+        </div>
 
-            {/* Info */}
-            <div className="flex-1 ml-4">
-              <div className="flex justify-between items-center">
-                <h3 className="text-md font-semibold text-gray-900 dark:text-gray-100">
-                  {group.name}
-                </h3>
+        {/* Conversation List */}
+        <div style={{ flex: 1, overflowY: "auto" }}>
+          {conversations.map((conv) => {
+            const lastMessage = conv.last_message;
 
-                {group.last_message_time && (
-                  <span className="text-xs text-gray-400">
-                    {new Date(group.last_message_time).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </span>
+            return (
+              <div
+                key={conv.id}
+                onClick={() => handleSelectConversation(conv)}
+                style={{
+                  display: "flex",
+                  padding: "12px 15px",
+                  cursor: "pointer",
+                  background:
+                    selectedConversation?.id === conv.id
+                      ? "#e6f0ff"
+                      : "transparent",
+                  borderBottom: "1px solid #f1f1f1",
+                }}
+                onMouseEnter={(e) =>
+                  (e.currentTarget.style.background =
+                    selectedConversation?.id === conv.id
+                      ? "#e6f0ff"
+                      : "#f7f7f7")
+                }
+                onMouseLeave={(e) =>
+                  (e.currentTarget.style.background =
+                    selectedConversation?.id === conv.id
+                      ? "#e6f0ff"
+                      : "transparent")
+                }
+              >
+                {/* Avatar */}
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: "50%",
+                    background: "#ccc",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: "bold",
+                    fontSize: "18px",
+                    marginRight: 12,
+                  }}
+                >
+                  {conv.name[0]}
+                </div>
+
+                {/* Text info */}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <span style={{ fontWeight: 600 }}>
+                      {conv.name}
+                    </span>
+
+                    {lastMessage && (
+                      <span
+                        style={{
+                          fontSize: 12,
+                          color: "#888",
+                        }}
+                      >
+                        {new Date(
+                          lastMessage.timestamp
+                        ).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 14,
+                      color: "#666",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                    }}
+                  >
+                    {lastMessage
+                      ? `${lastMessage.sender_name}: ${lastMessage.text}`
+                      : "No messages yet"}
+                  </div>
+                </div>
+
+                {/* Unread badge */}
+                {conv.unread_count > 0 && (
+                  <div
+                    style={{
+                      background: "#2b7cff",
+                      color: "#fff",
+                      borderRadius: "50%",
+                      minWidth: 22,
+                      height: 22,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 12,
+                      marginLeft: 8,
+                    }}
+                  >
+                    {conv.unread_count}
+                  </div>
                 )}
               </div>
-
-              {/* Last Message */}
-              <p className="text-sm text-gray-600 dark:text-gray-300 truncate">
-                {group.last_message
-                  ? `${group.last_message}`
-                  : "No messages yet"}
-              </p>
-            </div>
-
-            {/* Unread Count */}
-            {group.unread_count > 0 && (
-              <div className="ml-2 flex-shrink-0">
-                <span className="px-2 py-1 text-xs font-semibold text-white bg-blue-500 rounded-full">
-                  {group.unread_count}
-                </span>
-              </div>
-            )}
-          </div>
-        ))}
+            );
+          })}
+        </div>
       </div>
 
-      {/* RIGHT SIDE — Chat Window */}
-      <div className="w-2/3">
-        {selectedGroup ? (
-          <Chat conversationId={selectedGroup.conversation_id} />
+      {/* ================= RIGHT CHAT ================= */}
+      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+        {selectedConversation ? (
+          <ChatWindow
+            conversationId={selectedConversation.id}
+            onNewMessage={handleNewMessage}
+          />
         ) : (
-          <div className="h-full flex items-center justify-center text-gray-400">
-            Select a group
+          <div
+            style={{
+              flex: 1,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "#999",
+              fontSize: 18,
+              background: "#ece5dd",
+            }}
+          >
+            Select a group to start chatting
           </div>
         )}
       </div>
@@ -103,4 +287,4 @@ function GroupList() {
   );
 }
 
-export default GroupList;
+export default Groups;

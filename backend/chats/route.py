@@ -13,14 +13,18 @@ Endpoints:
 """
 
 from django.urls import path
-from .consumers import ChatConsumer,DirectChatOverviewConsumer,GroupChatOverviewConsumer,GroupActiveUserConsumer
+from .consumers import DirectChatConsumer, GroupChatConsumer, DirectChatOverviewConsumer, GroupChatOverviewConsumer, GroupActiveUserConsumer
 
 websocket_urlpatterns = [
     # Chat WebSocket endpoint - supports conversation messaging, typing, and read receipts
     # Accepts both with and without trailing slash
-    path('ws/chat/<int:conversation_id>/', ChatConsumer.as_asgi(), name='ws-chat'),
-    path('ws/chat/<int:conversation_id>', ChatConsumer.as_asgi()),
+    # Direct chat (1:1) endpoint
+    path('ws/chat/direct/<int:conversation_id>/', DirectChatConsumer.as_asgi(), name='ws-direct-chat'),
+    path('ws/chat/direct/<int:conversation_id>', DirectChatConsumer.as_asgi()),
+    # Group chat endpoint
+    path('ws/chat/group/<int:group_id>/', GroupChatConsumer.as_asgi(), name='ws-group-chat'),
+    path('ws/chat/group/<int:group_id>', GroupChatConsumer.as_asgi()),
     path('ws/direct-chat-overview/', DirectChatOverviewConsumer.as_asgi(), name='ws-direct-chat-overview'),
-    path('ws/chat/group/overview/', GroupChatOverviewConsumer.as_asgi(), name='ws-group-chat-overview'),
+    path('ws/group/overview/', GroupChatOverviewConsumer.as_asgi(), name='ws-group-chat-overview'),
     path('ws/chat/group/<int:group_id>/active-users/', GroupActiveUserConsumer.as_asgi(), name='ws-group-active-users'),
 ]

@@ -186,7 +186,7 @@ def get_conversation_messages_direct(request, conversation_id):
     messages = PersonalMessage.objects.filter(
         (Q(sender=conversation.user1) & Q(receiver=conversation.user2)) |
         (Q(sender=conversation.user2) & Q(receiver=conversation.user1))
-    ).order_by('timestamp')
+    ).order_by('-timestamp')
 
     paginator=PageNumberPagination()
     paginator.page_size=20
@@ -521,6 +521,7 @@ def send_group_message(request,conversation_id):
     conversation.increment_group_unread_for_all(request.user)
     conversation.save()
 
+
     serializer=MessageSerializer(message)
     return Response(serializer.data,status=201)
 
@@ -539,10 +540,13 @@ def get_group_message(request,conversation_id):
     if request.user not in conversation.participants.all():
         return Response({"error":"Not a group member"},status=403)
     
-    messages=conversation.messages.order_by('timestamp')
+    messages=conversation.messages.order_by('-timestamp')
+    paginator=PageNumberPagination()
+    paginator.page_size=20
+    paginated_messages=paginator.paginate_queryset(messages,request)
 
-    serializer=MessageSerializer(messages,many=True)
-    return Response(serializer.data)
+    serializer=MessageSerializer(paginated_messages,many=True)
+    return paginator.get_paginated_response(serializer.data)
 
 # --------------------------------------------------
 #  Delete Message in a group
@@ -585,3 +589,54 @@ def mark_group_read(request,conversation_id):
     conversation.reset_group_unread_for_user(request.user)
 
     return Response({"message":"marked as read"})
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_group_participants(request,conversation_id):
+    try:
+        conversation=Conversation.objects.get(
+            id=conversation_id,
+            conversation_type='group'
+        )
+    except Conversation.DoesNotExist:
+        return Response({"error":"Group Not found"},status=404)
+    
+    if request.user not in conversation.participants.all():
+        return Response({"error": "Not a group member"}, status=403)
+
+    participants=conversation.participants.all()
+    serializer=UserGetSerializer(participants,many=True)
+    return Response(serializer.data)
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_group_overview(request,conversation_id):
+    try:
+        conversation=Conversation.objects.get(
+            id=conversation_id,
+            conversation_type='group'
+        )
+    except Conversation.DoesNotExist:
+        return Response({"error":"Group Not found"},status=404)
+    
+    if request.user not in conversation.participants.all():
+        return Response({"error": "Not a group member"}, status=403)
+
+
+
+
+    participants=conversation.participants.exclude(id=request.user.id)
+
+    overview_payload={
+        "group_name": conversation.name,
+        "group_image": conversation.group_image.url if conversation.group_image else None,
+        "created_by": {
+            "id": conversation.created_by.id,
+            "email": conversation.created_by.email,
+            "first_name": conversation.created_by.first_name,
+            "last_name": conversation.created_by.last_name
+        },
+        "participants": list(conversation.participants.all().values('id','email','first_name','last_name')),
+    }
+    
+    return Response(overview_payload)
