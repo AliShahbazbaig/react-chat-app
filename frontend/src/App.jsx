@@ -10,6 +10,7 @@ import Groups from './Components/Group_Chats/Groups'
 import Chats from './Components/Chat_Layout/Chats';
 import Create_Chat from './Components/Chat_Layout/Create_Chat';
 import Group_Details from './Components/Group_Chats/group_Details';
+import Create_Group from './Components/Group_Chats/Create_Group';
 import './index.css';
 
 function App() {
@@ -54,6 +55,13 @@ function App() {
                 <Group_Details />
               </ProtectedRoute>
             }
+            />
+            <Route path='/newGroup'
+              element={
+                <ProtectedRoute>
+                  <Create_Group/>
+                </ProtectedRoute>
+              }
             />
           </Routes>
     </BrowserRouter>

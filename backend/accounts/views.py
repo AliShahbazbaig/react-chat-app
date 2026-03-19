@@ -21,7 +21,7 @@ def login(request):
         user.is_online=True
         user.last_seen=timezone.now()
         user.save(update_fields=['is_online','last_seen'])
-        token = JWTAuthentication.generate_token(payload=serializer.data)
+        token = JWTAuthentication.generate_token(user,{"id":user.id})
 
         return Response({
             'message': 'Login successful',

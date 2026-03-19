@@ -34,7 +34,7 @@ class LoginSerializer(serializers.Serializer):
     last_name= serializers.CharField(max_length=255,read_only=True)
     image_url= serializers.CharField(max_length=255,read_only=True)
     description= serializers.CharField(max_length=255,read_only=True)
-    is_active= serializers.BooleanField(read_only=True)
+    is_online= serializers.BooleanField(read_only=True)
 
     def validate(self, data):
         email = data.get('email')

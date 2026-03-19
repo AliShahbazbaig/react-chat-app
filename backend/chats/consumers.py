@@ -1,5 +1,4 @@
 import json
-import logging
 from channels.generic.websocket import AsyncWebsocketConsumer
 from asgiref.sync import sync_to_async
 from django.contrib.auth.models import AnonymousUser
@@ -10,16 +9,10 @@ from channels.db import database_sync_to_async
 from django.db import transaction
 
 User = get_user_model()
-logger = logging.getLogger(__name__)
+
 
 
 class DirectChatConsumer(AsyncWebsocketConsumer):
-    """Handles direct 1:1 conversations.
-
-    URL route must include `conversation_id` and the conversation must be
-    of type 'direct'. This consumer only handles personal messages between
-    two users.
-    """
 
     async def connect(self):
         self.user = self.scope.get("user")
@@ -35,6 +28,8 @@ class DirectChatConsumer(AsyncWebsocketConsumer):
             return
 
         self.room_group_name = f"direct_chat_{self.conversation_id}"
+
+        await self.set_user_online()
 
         # join group
         await self.channel_layer.group_add(self.room_group_name, self.channel_name)
@@ -83,6 +78,7 @@ class DirectChatConsumer(AsyncWebsocketConsumer):
                 online = self.channel_layer.online_users_by_conversation.get(self.conversation_id, set())
                 online.discard(self.user.id)
 
+            await self.set_user_offline()
             await self.channel_layer.group_discard(self.room_group_name, self.channel_name)
 
             user_name = await self.get_sender_name()
@@ -245,10 +241,8 @@ class DirectChatConsumer(AsyncWebsocketConsumer):
     @database_sync_to_async
     def _mark_messages_read_in_db(self, message_ids):
         if not message_ids:
-            logger.info(f"No message IDs provided for user {self.user.id}")
             return False
         
-        logger.info(f"Attempting to mark messages as read: {message_ids} for user {self.user.id}")
         
         try:
             updated_count = PersonalMessage.objects.filter(
@@ -257,29 +251,42 @@ class DirectChatConsumer(AsyncWebsocketConsumer):
                 is_read=False  # Only update unread messages
             ).update(is_read=True)
             
-            logger.info(f"Updated {updated_count} messages as read for user {self.user.id}")
             
             if updated_count > 0:
                 try:
                     conversation = Conversation.objects.get(id=self.conversation_id)
                     
-                    logger.info(f"Before reset - user1 unread: {conversation.unread_count_user1}, user2 unread: {conversation.unread_count_user2}")
-                    
                     conversation.reset_unread_for_user(self.user)
                     
                     conversation.refresh_from_db()
-                    
-                    logger.info(f"After reset - user1 unread: {conversation.unread_count_user1}, user2 unread: {conversation.unread_count_user2}")
-                    
+            
                     return True
                 except Conversation.DoesNotExist:
-                    logger.error(f"Conversation {self.conversation_id} not found")
                     return False
             return False
             
         except Exception as e:
-            logger.error(f"Error marking messages as read: {e}")
             return False
+
+    @database_sync_to_async
+    def set_user_offline(self):
+        User = get_user_model()
+        try:
+            user = User.objects.get(id=self.user.id)
+            user.is_online = False
+            user.save(update_fields=["is_online"])
+        except User.DoesNotExist:
+            pass
+
+    @database_sync_to_async
+    def set_user_online(self):
+        User = get_user_model()
+        try:
+            user = User.objects.get(id=self.user.id)
+            user.is_online = True
+            user.save(update_fields=["is_online"])
+        except User.DoesNotExist:
+            pass
 
 
 
@@ -351,17 +358,17 @@ class GroupChatConsumer(AsyncWebsocketConsumer):
         event_type = data.get("type")
         if event_type == "new_message":
             await self.handle_new_group_message(data)
-        elif event_type in ("typing_start", "typing_stop"):
-            status = "start" if event_type == "typing_start" else "stop"
-            await self.channel_layer.group_send(
-                self.group_name,
-                {
-                    "type": "typing_event",
-                    "status": status,
-                    "user_id": self.user.id,
-                    "user_name": await self.get_sender_name(),
-                },
-            )
+        # elif event_type in ("typing_start", "typing_stop"):
+        #     status = "start" if event_type == "typing_start" else "stop"
+        #     await self.channel_layer.group_send(
+        #         self.group_name,
+        #         {
+        #             "type": "typing_event",
+        #             "status": status,
+        #             "user_id": self.user.id,
+        #             "user_name": await self.get_sender_name(),
+        #         },
+        #     )
         elif event_type == "mark_read":
             message_ids = data.get("message_ids", [])
             if message_ids:
@@ -374,10 +381,10 @@ class GroupChatConsumer(AsyncWebsocketConsumer):
     async def user_status(self, event):
         await self.send(json.dumps(event))
 
-    async def typing_event(self, event):
-        if event.get("user_id") == self.user.id:
-            return
-        await self.send(json.dumps(event))
+    # async def typing_event(self, event):
+    #     if event.get("user_id") == self.user.id:
+    #         return
+    #     await self.send(json.dumps(event))
 
     async def messages_read(self, event):
         await self.send(json.dumps(event))
@@ -420,14 +427,11 @@ class GroupChatConsumer(AsyncWebsocketConsumer):
             if updated_count > 0:
                 conversation.reset_group_unread_for_user(self.user)
 
-            logger.info(f"Marked {updated_count} group messages as read for user {self.user.id}")
             return updated_count > 0
 
         except Conversation.DoesNotExist:
-            logger.error(f"Group conversation {self.conversation_id} not found")
             return False
         except Exception as e:
-            logger.error(f"Error marking group messages as read: {e}")
             return False
 
     # ---------------- Message Handling ----------------
@@ -667,7 +671,28 @@ class GroupActiveUserConsumer(AsyncWebsocketConsumer):
             self.room_group_name,
             {"type": "update_active_users"}
         )
+        
+    async def receive(self, text_data):
+        try:
+            data = json.loads(text_data)
+        except json.JSONDecodeError:
+            return
 
+        event_type = data.get("type")
+
+        if event_type in ("typing_start", "typing_stop"):
+            status = "start" if event_type == "typing_start" else "stop"
+
+            await self.channel_layer.group_send(
+                self.room_group_name,
+                {
+                    "type": "typing_event",
+                    "status": status,
+                    "user_id": self.user.id,
+                    "user_name": await self.get_sender_name(),
+                }
+            )
+    
     async def disconnect(self, close_code):
 
         if hasattr(self.channel_layer, "online_users_by_group"):
@@ -695,6 +720,17 @@ class GroupActiveUserConsumer(AsyncWebsocketConsumer):
             "group_id": self.group_id,
             "active_users": users
         }))
+    
+    async def typing_event(self, event):
+        if event.get("user_id") == self.user.id:
+            return
+
+        await self.send(json.dumps({
+            "type": "typing_event",
+            "status": event["status"],
+            "user_id": event["user_id"],
+            "user_name": event["user_name"]
+        }))
 
         
     #---------------------- Helpers ----------------
@@ -706,6 +742,10 @@ class GroupActiveUserConsumer(AsyncWebsocketConsumer):
             participants__id=user_id
         ).exists()
     
+    @database_sync_to_async
+    def get_sender_name(self):
+        return self.user.get_full_name() or self.user.email
+
     @database_sync_to_async
     def get_active_users(self):
         conversation = Conversation.objects.get(id=self.group_id)
@@ -771,6 +811,8 @@ class GroupChatOverviewConsumer(AsyncWebsocketConsumer):
                 "sender_name": conv.last_message_sender.get_full_name() if conv.last_message_sender else None,
                 "conversation_id": conv.id,
                 "conversation_type": "group",
+                "group_name":conv.name,
+                "group_img":conv.group_image,
                 "unread_count": conv.get_group_unread_count(self.user)
             })
 

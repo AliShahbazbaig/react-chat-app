@@ -1,5 +1,15 @@
 from django.db import models
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager , PermissionsMixin
+from django.conf import settings
+
+
+class UserToken(models.Model):
+    user=models.OneToOneField(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
+    token=models.TextField()
+    created_at=models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user.username} token"
 
 # Custom user creation for email registration
 class UserManager(BaseUserManager):
@@ -32,11 +42,12 @@ class User(AbstractBaseUser,PermissionsMixin):
     first_name = models.CharField(max_length=255, blank=True)
     last_name = models.CharField(max_length=255, blank=True)
     description=models.CharField(max_length=255,null=True,blank=True)
-    is_online = models.BooleanField(default=False)
     last_seen = models.DateTimeField(null=True, blank=True)
+    is_online = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True)
     is_superuser = models.BooleanField(default=False)
     is_staff = models.BooleanField(default=False)
+
 
     objects = UserManager()
 
